@@ -40,6 +40,23 @@ final class HistoryCapTests: XCTestCase {
 
     private func site(_ i: Int) -> URL { URL(string: "https://site\(i).example/")! }
 
+    func testHistorySearchMatchesUpdatedUnicodeTitlesAndAddressesSeparately() {
+        let history = fresh()
+        defer { history.retire() }
+        let url = URL(string: "https://docs.example.test/q3")!
+        history.record(url, title: "Weekly Report")
+        history.record(URL(string: "https://travel.example.test/trip")!, title: "Straße nach İstanbul")
+        func titles(_ query: String) -> [String] { history.everything(matching: query).map(\.title) }
+        XCTAssertEqual(titles("REPORT"), ["Weekly Report"])
+        XCTAssertEqual(titles("docs.example"), ["Weekly Report"])
+        XCTAssertTrue(titles("report docs").isEmpty)
+        XCTAssertEqual(titles("İstanbul"), ["Straße nach İstanbul"])
+        XCTAssertEqual(titles("straße"), ["Straße nach İstanbul"])
+        history.retitle(url, "Monthly Summary")
+        XCTAssertEqual(titles("summary"), ["Monthly Summary"])
+        XCTAssertTrue(titles("weekly").isEmpty)
+    }
+
     func testMemoryHoldsNoMoreThanTheCapAndSlackAndNothingForWhatWentOut() {
         let history = fresh()
         defer { history.retire() }

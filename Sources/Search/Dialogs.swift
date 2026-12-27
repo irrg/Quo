@@ -400,7 +400,11 @@ extension Browser {
     private func pageProcessEnded(_ webView: WKWebView, _ end: PageEnd) {
         cancelDisplay(for: webView)
         if let asking = certificateTab(for: webView) { dropCertificateAsks(for: asking.id) }
-        guard let tab = tab(for: webView) else { return }
+        if let pending = LittleWindow.takePending(webView) { return pending.close() }
+        // A Little window has no row to select later. If its process dies
+        // during sleep, give its page the same recovery as a visible tab.
+        let little = littleTab(for: webView)
+        guard let tab = little ?? tab(for: webView) else { return }
         dropQuestions(for: tab.id)
         let host = tab.address?.host() ?? ""
         // An extension's page shares its process with the extension's
@@ -412,7 +416,7 @@ extension Browser {
         // white page with a button on it — unless it keeps dying (see
         // recoverFromCrash). Behind another tab: the moment you come back to it.
         let outcome: String
-        if visibleTabIDs.contains(tab.id), !tab.isBlank {
+        if (little != nil || visibleTabIDs.contains(tab.id)), !tab.isBlank {
             outcome = tab.recoverFromCrash(end) ? "loaded again" : "kept dying, left for Try again"
         } else {
             tab.stale = true

@@ -3,7 +3,7 @@ import WebKit
 import XCTest
 @testable import Search
 
-/// A muted video whose window goes out of sight — another desktop comes
+/// A video muted after playback whose window goes out of sight — another desktop comes
 /// forward — is paused by WebKit, as every silent video nobody can see is.
 /// Leaving the app still floats it, as it floats one with sound, and WebKit
 /// plays it again once it can be seen there. One paused by hand stays put.
@@ -19,12 +19,59 @@ final class FloatUnseenTests: XCTestCase {
         NSApp.setActivationPolicy(.prohibited)
     }
 
+    /// An offscreen window never naturally becomes unoccluded. For the
+    /// app-switch test only, supply the states macOS would send on screen.
+    private final class PlayerWindow: NSWindow {
+        var simulatedVisibility: Bool? {
+            didSet {
+                NotificationCenter.default.post(name: NSWindow.didChangeOcclusionStateNotification, object: self)
+            }
+        }
+
+        override var occlusionState: NSWindow.OcclusionState {
+            guard let simulatedVisibility else { return super.occlusionState }
+            return simulatedVisibility ? [.visible] : []
+        }
+    }
+
+    func testAppSwitchWaitsForOcclusionAndCancelsOnReturn() async throws {
+        try await withPlayer(style: .search, audible: true) { browser, owner, tab, floating in
+            owner.simulatedVisibility = true
+            browser.appLeft()
+            try await waitFor { floating() }
+            XCTAssertTrue(tab.noisy)
+            XCTAssertFalse(floating(), "still visible beside the other app")
+
+            owner.simulatedVisibility = false
+            try await waitFor { floating() }
+            XCTAssertTrue(floating(), "covered after switching apps")
+            browser.appBack()
+            try await waitFor { !floating() }
+            XCTAssertFalse(floating(), "back in the tab")
+
+            // A second appLeft must not leave a second observer installed.
+            owner.simulatedVisibility = true
+            browser.appLeft()
+            browser.appLeft()
+            browser.appBack()
+            owner.simulatedVisibility = false
+            try await waitFor { floating() }
+            XCTAssertFalse(floating(), "returning cancelled both watches")
+
+            browser.appLeft()
+            try await waitFor { floating() }
+            XCTAssertTrue(floating(), "already covered at the time of switching")
+            browser.appBack()
+            try await waitFor { !floating() }
+            XCTAssertFalse(floating())
+        }
+    }
+
     func testMutedVideoStoppedOutOfSightFloats() async throws {
-        try await withPlayer(style: .search) { browser, owner, tab, floating in
+        try await withPlayer(style: .search, audible: true) { browser, owner, tab, floating in
+            try await muteAfterPlaying(tab)
             owner.orderOut(nil)
             try await waitForStop(tab)
-            let stopped = try await paused(tab)
-            XCTAssertEqual(stopped, true, "WebKit pauses a muted video nobody can see")
 
             browser.appLeft()
             try await waitFor { floating() }
@@ -36,7 +83,8 @@ final class FloatUnseenTests: XCTestCase {
     }
 
     func testMutedVideoStoppedOutOfSightGoesIntoPictureInPicture() async throws {
-        try await withPlayer(style: .system) { browser, owner, tab, floating in
+        try await withPlayer(style: .system, audible: true) { browser, owner, tab, floating in
+            try await muteAfterPlaying(tab)
             owner.orderOut(nil)
             try await waitForStop(tab)
             browser.appLeft()
@@ -45,8 +93,19 @@ final class FloatUnseenTests: XCTestCase {
         }
     }
 
-    func testVideoPausedByHandStaysInItsTab() async throws {
+    func testNeverUnmutedPreviewStaysInItsTab() async throws {
         try await withPlayer(style: .search) { browser, owner, tab, floating in
+            owner.orderOut(nil)
+            try await waitForStop(tab)
+            browser.appLeft()
+            try await waitFor { floating() }
+            XCTAssertFalse(floating(), "a silent preview should stay on the page")
+        }
+    }
+
+    func testVideoPausedByHandStaysInItsTab() async throws {
+        try await withPlayer(style: .search, audible: true) { browser, owner, tab, floating in
+            try await muteAfterPlaying(tab)
             _ = try await inPage(tab, "document.querySelector('video').pause(); true;")
             owner.orderOut(nil)
             try await waitFor { try await self.visibility(tab) == "hidden" }
@@ -84,7 +143,7 @@ final class FloatUnseenTests: XCTestCase {
     private func withPlayer(
         style: FloatStyle,
         audible: Bool = false,
-        _ body: (Browser, NSWindow, Tab, @escaping () -> Bool) async throws -> Void
+        _ body: (Browser, PlayerWindow, Tab, @escaping () -> Bool) async throws -> Void
     ) async throws {
         let browser = Browser(record: WindowRecord())
         // Leaving the app floats only the front browser's video, and a test
@@ -105,18 +164,19 @@ final class FloatUnseenTests: XCTestCase {
         }
         browser.prefs.floatStyle = style
         browser.prefs.floatsAway = true
-        let owner = NSWindow(contentRect: NSRect(x: -30000, y: -30000, width: 640, height: 360),
+        let owner = PlayerWindow(contentRect: NSRect(x: -30000, y: -30000, width: 640, height: 360),
                              styleMask: [.borderless], backing: .buffered, defer: false)
         owner.isReleasedWhenClosed = false
         browser.window = owner
         defer { owner.close() }
-        let tab = browser.benchOpen(try XCTUnwrap(URL(string: "about:blank")))
+        // benchOpen would queue an about:blank navigation until Shield is
+        // ready. On cold starts that can replace the player after it loads.
+        let tab = Tab(bench: true)
+        browser.prepare(tab)
+        browser.showRow(browser.tabs + [tab], active: tab.id)
         defer {
-            browser.land(covering: false)
-            browser.unpicture()
-            tab.close()
+            browser.closeAll()
         }
-        browser.activeID = tab.id
         let occlusion = NSSelectorFromString("_setWindowOcclusionDetectionEnabled:")
         if tab.web.responds(to: occlusion) {
             typealias Setter = @convention(c) (AnyObject, Selector, Bool) -> Void
@@ -193,13 +253,22 @@ final class FloatUnseenTests: XCTestCase {
         try await inPage(tab, "document.visibilityState") as? String
     }
 
+    /// A video muted after playing with sound qualifies for automatic PiP.
+    /// A preview that has always been muted does not.
+    private func muteAfterPlaying(_ tab: Tab) async throws {
+        _ = try await inPage(tab, "document.querySelector('video').muted = true")
+        try await waitFor { !tab.noisy }
+        XCTAssertFalse(tab.noisy)
+    }
+
     /// Paused by WebKit, and with a picture again: a canvas's stream has
     /// none for a moment as its page goes out of sight, and a video with
     /// nothing to show isn't floated. A film's stays.
     private func waitForStop(_ tab: Tab) async throws {
-        try await waitFor {
-            try await self.inPage(tab, "var v = document.querySelector('video'); v.paused && v.readyState >= 2") as? Bool == true
-        }
+        let stopped = "var v = document.querySelector('video'); v.paused && v.readyState >= 2"
+        try await waitFor { try await self.inPage(tab, stopped) as? Bool == true }
+        let ready = try await inPage(tab, stopped)
+        XCTAssertEqual(ready as? Bool, true, "WebKit paused the hidden video with a frame available")
     }
 
     /// Asked again on an error too: a page still loading drops what it was asked.

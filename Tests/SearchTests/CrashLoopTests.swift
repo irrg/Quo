@@ -53,6 +53,28 @@ final class CrashLoopTests: XCTestCase {
         try await until("Try again brings the page back") { await self.alive(tab.web) }
     }
 
+    func testLittleWindowRecoversWhenItsPageProcessDies() async throws {
+        _ = NSApplication.shared
+        NSApp.setActivationPolicy(.prohibited)
+        let server = try LocalPageServer([
+            "/": .init(type: "text/html; charset=utf-8", body: "<!doctype html><title>Alive</title>"),
+        ])
+        defer { server.stop() }
+        let browser = Browser(record: WindowRecord())
+        defer { browser.closeAll() }
+        let before = LittleWindow.all.count
+        LittleWindow.show(server.url("/"), for: browser, front: false)
+        let little = try XCTUnwrap(LittleWindow.all.last)
+        defer { little.close() }
+        let page = little.tab.web
+        try await until("the preview loads") { await self.alive(page) }
+        kill(page)
+        try await until("the same preview recovers") { await self.alive(page) }
+        XCTAssertEqual(LittleWindow.all.count, before + 1)
+        XCTAssertTrue(little.tab.built === page)
+        XCTAssertNil(little.tab.failure)
+    }
+
     /// The half of a Split View pair that isn't focused is still on screen.
     /// Its page dying used to leave it white, marked for a reload "when
     /// shown", while you looked right at it.

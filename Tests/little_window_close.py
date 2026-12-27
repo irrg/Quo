@@ -9,6 +9,7 @@ Build first (`./build.sh`), then `python3 Tests/little_window_close.py`.
 Started hidden in a world of its own; the small windows are the probe's,
 made without being shown; everything is removed afterwards.
 """
+import subprocess
 import sys
 import time
 from http.server import BaseHTTPRequestHandler
@@ -28,6 +29,17 @@ class H(BaseHTTPRequestHandler):
             body = ("<button id=sized onclick=\"popup=window.open('/child','_blank','width=420,height=360')\">sized</button>"
                     "<button id=flow onclick=\"popup=window.open('/start','_blank','width=420,height=360')\">flow</button>"
                     "<button id=plain onclick=\"popup=window.open('/child')\">plain</button>")
+        elif path == "/timer":
+            # No simulated click. A background page with popup permission
+            # leaves two placeholders blank and navigates a third one later.
+            body = """<script>
+            setTimeout(() => {
+                window.empty = window.open();
+                window.blank = window.open("about:blank");
+                window.later = window.open();
+                window.ready = true;
+            }, 200);
+            </script><button id="manual" onclick="window.manual = window.open()">open</button>"""
         elif path == "/child":
             body = "<h1>child</h1><button id=close onclick='window.close()'>close</button>"
         elif path == "/start":
@@ -67,7 +79,9 @@ def tap(selector, wait=1.2):
 def main():
     t = sv.T()
     try:
-        sv.setup(**{"tabs.popupWindows": False}); sv.launch()
+        sv.setup(**{"tabs.popupWindows": False})
+        subprocess.run(["defaults", "write", sv.SUITE, "privacy.popupSites", "-array", "localhost"], check=True)
+        sv.launch()
         tabs_before = len(sv.cmd({"do": "tabs"})["tabs"])
         sv.cmd({"do": "little", "what": f"{sv.BASE}/opener"}); time.sleep(1.5)
         t.ok("a small window holds the opener", littles() == ["/opener"], littles())
@@ -101,6 +115,24 @@ def main():
         t.ok("no tab left behind in the row either", len(sv.cmd({"do": "tabs"})["tabs"]) == tabs_before)
         sv.cmd({"do": "little", "what": "close"}); time.sleep(0.5)
         t.ok("all closed", littles() == [], littles())
+
+        # Use localhost here so the earlier 127.0.0.1 tests still require a click.
+        sv.cmd({"do": "little", "what": f"http://localhost:{sv.srv.server_port}/timer"})
+        time.sleep(1.5)
+        t.ok("no previews for unattended blank windows", littles() == ["/timer"], littles())
+        t.ok("the timer ran and received real window handles",
+             ev("!!(window.ready && window.empty && window.blank && window.later)") is True)
+        ev("empty.close(); later.location.href = '/child'; true")
+        time.sleep(1)
+        t.ok("a delayed destination opens just once", littles() == ["/timer", "/child"], littles())
+        tap("#close")
+        t.ok("the delayed window can close", littles() == ["/timer"], littles())
+        tap("#manual")
+        t.ok("a click can still open a blank sign-in window", len(littles()) == 2, littles())
+        sv.cmd({"do": "little", "what": "close"})
+        sv.cmd({"do": "little", "what": "close"})
+        t.ok("closing the opener leaves no windows or extra tabs",
+             littles() == [] and len(sv.cmd({"do": "tabs"})["tabs"]) == tabs_before)
     finally:
         t.done(); sv.finish()
     return 1 if t.failed else 0

@@ -167,7 +167,7 @@ final class IconColumnTests: XCTestCase {
         restorePreferences = {
             (prefs.sidebar, prefs.sideIcons, prefs.usesTabGroups, prefs.splitView, prefs.listsPins, prefs.usesSpaces, prefs.sharesPins) = previous
         }
-        let browser = Browser(record: WindowRecord())
+        let browser = emptySidebarBrowser()
         browsers.append(browser)
         browser.prefs.tabsLayout = .icons
         browser.prefs.usesTabGroups = false

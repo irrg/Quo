@@ -26,7 +26,20 @@ final class LittleWindow: NSObject, NSWindowDelegate {
     let tab: Tab
     /// The browser it was opened for: the planet for ⌃Tab when no window is in front.
     private weak var browser: Browser?
-    private let window: NSWindow
+
+    // A preview is used once. AppKit can still hold its window after close,
+    // even after its page has moved into the browser. A late order-in must
+    // never bring that empty window back.
+    private final class PreviewWindow: NSWindow {
+        var retired = false
+
+        override func order(_ place: NSWindow.OrderingMode, relativeTo other: Int) {
+            guard !retired || place == .out else { return }
+            super.order(place, relativeTo: other)
+        }
+    }
+
+    private let window: PreviewWindow
     private var kept = false
     /// Placed a step down from another one, not where anybody put it: the
     /// place is not worth keeping until it is moved or resized. Closed in
@@ -79,6 +92,52 @@ final class LittleWindow: NSObject, NSWindowDelegate {
         guard front, !Store.testing else { return }
         little.popIn()
         if #available(macOS 14, *) { NSApp.activate() } else { NSApp.activate(ignoringOtherApps: true) }
+    }
+
+    // An allowed site can call window.open() from a timer, without a
+    // click. Give a background page its WebKit window so it can set the
+    // destination later, but don't show an empty preview or a switcher card.
+    private var pending: [ObjectIdentifier: Tab] = [:]
+
+    private static func blank(_ url: URL?) -> Bool {
+        guard let url, !url.absoluteString.isEmpty else { return true }
+        // WebKit's bridged NSURL reports an empty path for about:blank.
+        return url.scheme?.lowercased() == "about"
+            && URLComponents(url: url, resolvingAgainstBaseURL: false)?.path.lowercased() == "blank"
+    }
+
+    func openChild(_ child: Tab, for browser: Browser, clicked: Bool) -> WKWebView? {
+        guard !going, !window.retired else { return nil }
+        let foreground = NSApp.isActive && window.isKeyWindow && window.occlusionState.contains(.visible)
+        if clicked || foreground || !Self.blank(child.address) {
+            Self.show(child, for: browser)
+            return child.web
+        }
+
+        // Bound both the number and lifetime of unanswered requests.
+        guard pending.count < 4 else { return nil }
+        let view = child.web
+        let key = ObjectIdentifier(view)
+        pending[key] = child
+        DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self, weak child] in
+            guard let self, let child, pending[key] === child else { return }
+            pending.removeValue(forKey: key)?.close()
+        }
+        return view
+    }
+
+    static func takePending(_ view: WKWebView) -> Tab? {
+        let key = ObjectIdentifier(view)
+        for little in open {
+            if let child = little.pending.removeValue(forKey: key) { return child }
+        }
+        return nil
+    }
+
+    static func presentIfReady(_ view: WKWebView, for browser: Browser) {
+        guard !blank(view.url), let child = takePending(view) else { return }
+        if let url = view.url { child.setAddressOptimistically(url) }
+        show(child, for: browser)
     }
 
     // MARK: - coming and going
@@ -233,6 +292,7 @@ final class LittleWindow: NSObject, NSWindowDelegate {
 
     /// In front, with the keys, as a click on it would leave it.
     func front() {
+        guard !going, !window.retired else { return }
         guard !Store.testing else { return LittleWindow.fronted = tab.id }
         if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
@@ -277,7 +337,7 @@ final class LittleWindow: NSObject, NSWindowDelegate {
     private init(tab: Tab, browser: Browser) {
         self.tab = tab
         self.browser = browser
-        window = NSWindow(
+        window = PreviewWindow(
             contentRect: NSRect(origin: .zero, size: LittleWindow.firstSize),
             styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView],
             backing: .buffered, defer: false
@@ -287,6 +347,7 @@ final class LittleWindow: NSObject, NSWindowDelegate {
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.isReleasedWhenClosed = false
+        window.isRestorable = false
         window.minSize = Self.smallest
         if let frame = Self.remembered {
             window.setFrame(frame, display: false)
@@ -302,6 +363,9 @@ final class LittleWindow: NSObject, NSWindowDelegate {
         // as the browser's window has them in its strip; Compact keeps the
         // title bar's own.
         let roomy = Shared.prefs.roomyTabs
+        // Building the page publishes tab state. Do it before SwiftUI lays
+        // out the preview, even when the first load is waiting for filters.
+        _ = tab.web
         window.contentView = NSHostingView(rootView: LittleView(tab: tab, note: note, roomy: roomy,
                                                                 place: .of(Browsers.front ?? browser),
                                                                 keep: { [weak self] space in self?.keep(in: space) },
@@ -453,7 +517,8 @@ final class LittleWindow: NSObject, NSWindowDelegate {
         // On screen, it flies into its place in the browser's window, as
         // Arc's does: a picture of it, taken first, while the page itself
         // goes there at once (LittleFlight).
-        if !flying, window.isVisible, !Store.testing, !Motion.reduced, let page = tab.built {
+        guard !flying, !going, !window.retired else { return }
+        if window.isVisible, !Store.testing, !Motion.reduced, let page = tab.built {
             flying = true
             LittleFlight.picture(of: window, page: page) { [weak self] picture in
                 self?.settle(in: space, picture: picture)
@@ -467,6 +532,7 @@ final class LittleWindow: NSObject, NSWindowDelegate {
     private var flying = false
 
     private func settle(in space: UUID?, picture: NSImage?) {
+        guard !going, !window.retired else { return }
         let browser = Browsers.ensureWindow()
         if let space, space != browser.spaceID, browser.spaces.contains(where: { $0.id == space }) {
             browser.switchSpace(to: space)
@@ -529,6 +595,15 @@ final class LittleWindow: NSObject, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        guard !window.retired else { return }
+        window.retired = true
+        let waiting = pending.values
+        pending.removeAll()
+        for child in waiting { child.close() }
+        // Drop the SwiftUI host before discarding the page. A later layout
+        // of LittleView would build a fresh blank web view or take the
+        // transferred one back from the browser's stage.
+        window.contentView = nil
         if !cascaded { rememberFrame() }
         if LittleWindow.switcher.home == tab.id { LittleWindow.switcher.cancel() }
         tab.leave = nil
@@ -674,7 +749,9 @@ struct LittleView: View {
         VStack(spacing: 0) {
             line
             ZStack {
-                WebStage(page: tab.built ?? tab.web)
+                // Only a popup can need a new page here. A closed preview
+                // must never recreate the view it has just discarded.
+                WebStage(page: keep == nil ? tab.web : tab.built)
                 // A page that never came says so, with Try again, as in a tab.
                 if let failure = tab.failure {
                     Trouble(message: failure) { tab.reload() }

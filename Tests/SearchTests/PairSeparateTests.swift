@@ -40,15 +40,15 @@ final class PairSeparateTests: XCTestCase {
         try await super.tearDown()
     }
 
-    // The rows: one 0–28, the pair 30–86 (two 30–58, three 58–86), four
-    // 88–116, five 118–146. "three" is held 4 points above the pair's foot
+    // One 0–28, two and three side by side 30–58, four 60–88, five 90–118.
+    // "three" is held 4 points above the pair's foot
     // and carried 12 down: past the pair's edge, over "four".
 
     func testCarriedOnWithoutStoppingStaysAPair() async throws {
         let (browser, t, window) = try await setUpColumn()
-        try await carry(from: 82, to: 94, in: window)
+        try await carry(from: 54, to: 66, in: window)
         XCTAssertNil(PairSeparation.shared.leaving, "nothing shown")
-        try await send(.leftMouseUp, at: 94, in: window)
+        try await send(.leftMouseUp, at: 66, in: window)
         try await settle()
         XCTAssertNotNil(browser.split(for: t[1]), "still a pair")
         XCTAssertEqual(browser.tabs.map(\.id), t.map(\.id))
@@ -56,10 +56,10 @@ final class PairSeparateTests: XCTestCase {
 
     func testAtRestOverAnotherTabShowsItThenSeparates() async throws {
         let (browser, t, window) = try await setUpColumn()
-        try await carry(from: 82, to: 94, in: window)
+        try await carry(from: 54, to: 66, in: window)
         try await Task.sleep(for: .milliseconds(500))
         XCTAssertEqual(PairSeparation.shared.leaving, t[2].id, "the half held is the one leaving")
-        try await send(.leftMouseUp, at: 94, in: window)
+        try await send(.leftMouseUp, at: 66, in: window)
         try await settle()
         XCTAssertNil(browser.split(for: t[1]), "apart, as shown")
         XCTAssertNil(PairSeparation.shared.leaving, "nothing shown once let go")
@@ -67,14 +67,14 @@ final class PairSeparateTests: XCTestCase {
 
     func testBackOverItsOwnPlaceTakesTheSeparationBack() async throws {
         let (browser, t, window) = try await setUpColumn()
-        try await carry(from: 82, to: 94, in: window)
+        try await carry(from: 54, to: 66, in: window)
         try await Task.sleep(for: .milliseconds(500))
         XCTAssertEqual(PairSeparation.shared.leaving, t[2].id)
-        for y in stride(from: CGFloat(90), through: 78, by: -4) {
+        for y in stride(from: CGFloat(62), through: 50, by: -4) {
             try await send(.leftMouseDragged, at: y, in: window)
         }
         XCTAssertNil(PairSeparation.shared.leaving, "taken back")
-        try await send(.leftMouseUp, at: 78, in: window)
+        try await send(.leftMouseUp, at: 50, in: window)
         try await settle()
         XCTAssertNotNil(browser.split(for: t[1]), "still a pair")
     }
@@ -85,24 +85,24 @@ final class PairSeparateTests: XCTestCase {
     /// is down.
     func testEscapedStaysPutDownUntilLetGo() async throws {
         let (browser, t, window) = try await setUpColumn()
-        try await carry(from: 82, to: 94, in: window)
+        try await carry(from: 54, to: 66, in: window)
         XCTAssertEqual(CarryGuard.count, 1, "carried")
         TabDrag.shared.cancel()
         try await settle()
-        for y in stride(from: CGFloat(98), through: 106, by: 4) {
+        for y in stride(from: CGFloat(70), through: 78, by: 4) {
             try await send(.leftMouseDragged, at: y, in: window)
         }
         XCTAssertEqual(CarryGuard.count, 0, "not picked up again")
-        try await send(.leftMouseUp, at: 106, in: window)
+        try await send(.leftMouseUp, at: 78, in: window)
         try await settle()
         XCTAssertNotNil(browser.split(for: t[1]), "still a pair")
         XCTAssertEqual(browser.tabs.map(\.id), t.map(\.id))
 
         // The next carry is its own, not the cancelled one.
-        try await carry(from: 82, to: 94, in: window)
+        try await carry(from: 54, to: 66, in: window)
         try await Task.sleep(for: .milliseconds(500))
         XCTAssertEqual(PairSeparation.shared.leaving, t[2].id)
-        try await send(.leftMouseUp, at: 94, in: window)
+        try await send(.leftMouseUp, at: 66, in: window)
         try await settle()
         XCTAssertNil(browser.split(for: t[1]), "apart, as shown")
     }
@@ -117,11 +117,11 @@ final class PairSeparateTests: XCTestCase {
             view.cacheDisplay(in: view.bounds, to: rep)
             try rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(folder)/\(name).png"))
         }
-        try await carry(from: 82, to: 94, in: window)
+        try await carry(from: 54, to: 66, in: window)
         try shoot("carried")
         try await Task.sleep(for: .milliseconds(500))
         try shoot("shown")
-        try await send(.leftMouseUp, at: 94, in: window)
+        try await send(.leftMouseUp, at: 66, in: window)
         try await settle()
         try shoot("after")
     }
@@ -137,7 +137,7 @@ final class PairSeparateTests: XCTestCase {
         restorePreferences = {
             (prefs.sidebar, prefs.usesTabGroups, prefs.splitView, prefs.listsPins, prefs.roomyTabs) = previous
         }
-        let browser = Browser(record: WindowRecord())
+        let browser = emptySidebarBrowser()
         browsers.append(browser)
         browser.prefs.sidebar = true
         browser.prefs.usesTabGroups = false
@@ -163,7 +163,7 @@ final class PairSeparateTests: XCTestCase {
         return (browser, t, window)
     }
 
-    /// Down at `from`, then a hand's pace to `to`: 4 points a move, so it
+    /// Down at `from`, then on to `to` in 4-point vertical steps, so it
     /// never reads as at rest on the way.
     private func carry(from: CGFloat, to: CGFloat, in window: NSWindow) async throws {
         try await send(.leftMouseDown, at: from, in: window)
@@ -178,7 +178,10 @@ final class PairSeparateTests: XCTestCase {
 
     /// `y` down the rows from their top.
     private func send(_ type: NSEvent.EventType, at y: CGFloat, in window: NSWindow) async throws {
-        let point = NSPoint(x: 70, y: window.frame.height - Metrics.strip - y)
+        // Pick up the right tab, then move onto the left of the next row.
+        // Its right side would propose a new split instead of separating.
+        let x = window.frame.width * (type == .leftMouseDown ? 0.75 : 0.3)
+        let point = NSPoint(x: x, y: window.frame.height - Metrics.strip - y)
         TabDrag.testPointer = window.convertToScreen(NSRect(origin: point, size: .zero)).origin
         let event = try XCTUnwrap(NSEvent.mouseEvent(
             with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,

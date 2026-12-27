@@ -82,6 +82,7 @@ final class BookmarkFolderMemoryTests: XCTestCase {
         XCTAssertEqual(a.lastFolder, work.id)
         XCTAssertNil(b.lastFolder)
         b.lastFolder = home.id
+        Disk.drain() // Finish the queued folder writes before simulating a relaunch.
         XCTAssertEqual(Bookmarks(file: "bookmarks-a-\(tag).json").lastFolder, work.id, "kept across launches")
         XCTAssertEqual(b.lastFolder, home.id)
         // A folder of another profile's is no folder here.

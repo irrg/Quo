@@ -278,7 +278,7 @@ final class Links: NSObject, NSApplicationDelegate {
         guard let first = early.first else { return }
         onceShown { [weak browser] in
             guard let browser else { return }
-            (browser.routed(first) ?? browser).arrive(first)
+            arriveOutside(first, in: browser.routed(first) ?? browser)
             comeForward()
             for (n, url) in early.dropFirst().enumerated() {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.15 * Double(n + 1)) { [weak browser] in
@@ -306,13 +306,26 @@ final class Links: NSObject, NSApplicationDelegate {
     static func land(_ url: URL) -> Browser {
         let front = Browsers.ensureWindow()
         let browser = front.routed(url) ?? front
-        browser.arrive(url)
+        arriveOutside(url, in: browser)
         // Put away in the Dock, it stayed there: bringing a window to the
         // front doesn't take it out (#95).
         if let window = browser.window, window.isMiniaturized { window.deminiaturize(nil) }
         // A hidden probe's window stays out of sight.
         if !(Store.testing && NSApp.isHidden) { browser.window?.makeKeyAndOrderFront(nil) }
         return browser
+    }
+
+    /// A routing rule takes priority over a Little window. Only look for
+    /// existing pages after switching to the destination space.
+    @MainActor
+    private static func arriveOutside(_ url: URL, in browser: Browser) {
+        if Shared.prefs.littleLinks, Shared.prefs.littleFindsTabs,
+           SpaceRoutes.space(for: url)?.id == browser.spaceID, let tab = browser.openTab(for: url) {
+            tab.goToSection(of: url)
+            browser.bringForward(tab.id)
+        } else {
+            browser.arrive(url)
+        }
     }
 
     /// Runs once a window is actually showing, and one turn of the run loop
@@ -436,13 +449,18 @@ final class Links: NSObject, NSApplicationDelegate {
     /// none has it.
     @MainActor
     private static func goToOpen(_ url: URL) -> Bool {
-        if let little = LittleWindow.all.last(where: { Browser.samePage(url, $0.tab.address) }) {
+        let page = Browser.pageKey(url)
+        if let little = LittleWindow.all.last(where: {
+            !$0.tab.shy && !$0.tab.bench && !$0.tab.agent && Browser.shows(page: page, in: $0.tab)
+        }) {
+            little.tab.goToSection(of: url)
             little.front()
             return true
         }
         let windows = [Browsers.front].compactMap { $0 } + Browsers.all.reversed()
         for browser in windows where browser.isOpen && !browser.isPopup {
-            guard let tab = browser.tabs.first(where: { Browser.samePage(url, $0.address) }) else { continue }
+            guard let tab = browser.openTab(for: url) else { continue }
+            tab.goToSection(of: url)
             // Windows a small window's launch kept off screen come back
             // first, all of them, as Open in Search brings them.
             Browsers.bringBack()

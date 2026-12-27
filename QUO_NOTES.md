@@ -2,6 +2,18 @@
 
 Newest first. Each version starts with its own heading, `## 0.1.0 · 20 November 2026`, and the paragraphs under it. The first paragraph of the newest is the line under the version in Settings › About and the release's notes on GitHub; all of them are in Settings › About › What's New, above Search's own.
 
+## 1.0.17 · 27 December 2026
+
+Little Quo keeps blank windows from reappearing when your Mac wakes up, and busy background tabs use less CPU.
+
+Close a Little Quo window and it stays closed. If a page in the background asks for a new window without an address, Little Quo waits until it has somewhere to go before showing it.
+
+Text you leave in a private tab’s address bar stays out of regular tabs and the global search field. When you open a link from another app, Quo looks for a matching tab in the right space, skips private tabs and takes you to the section you linked to.
+
+Signing in through a pop-up keeps the original tab awake until the pop-up closes. NordPass can now keep its sign-in key when you restart Quo.
+
+History searches do less work. Extensions back off when a connection keeps failing, and Quo handles invalid history requests and early disconnects from scripts and coding agents without crashing.
+
 ## 1.0.16 · 23 December 2026
 
 Moving over from Dia or Arc keeps your spaces as you had them, and folders in the sidebar open and close smoothly.

@@ -180,7 +180,7 @@ final class PinStuckTests: XCTestCase {
             (prefs.sidebar, prefs.usesTabGroups, prefs.splitView, prefs.listsPins, prefs.roomyTabs,
              prefs.usesSpaces, prefs.sharesPins, prefs.glyph) = previous
         }
-        let browser = Browser(record: WindowRecord())
+        let browser = emptySidebarBrowser()
         browsers.append(browser)
         browser.prefs.sidebar = true
         browser.prefs.usesTabGroups = false

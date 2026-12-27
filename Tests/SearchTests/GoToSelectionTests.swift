@@ -18,10 +18,18 @@ final class GoToSelectionTests: XCTestCase {
         XCTAssertEqual(PageView.address(in: menu("Look Up “localhost:3000”"))?.absoluteString, "http://localhost:3000")
     }
 
+    func testAnEmailOpensOnlyItsSite() {
+        for email in ["ed@razegrowth.com", "ed@razegrowth.com,"] {
+            XCTAssertEqual(PageView.address(in: menu("Look Up “\(email)”"))?.absoluteString, "https://razegrowth.com")
+        }
+    }
+
     func testWordsThatAreNotOneAreNot() {
         XCTAssertNil(PageView.address(in: menu("Look Up “hello world”")))
         XCTAssertNil(PageView.address(in: menu("Look Up “todo”")))
-        XCTAssertNil(PageView.address(in: menu("Look Up “ed@razegrowth.com”")))
+        XCTAssertNil(PageView.address(in: menu("Look Up “@razegrowth.com”")))
+        XCTAssertNil(PageView.address(in: menu("Look Up “ed@@razegrowth.com”")))
+        XCTAssertNil(PageView.address(in: menu("Look Up “ed@raze…”")))
         XCTAssertNil(PageView.address(in: menu("Look Up “a very long selection that was cut short…”")))
         XCTAssertNil(PageView.address(in: menu("Copy")))
     }

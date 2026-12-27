@@ -3,7 +3,7 @@ import SwiftUI
 import XCTest
 @testable import Search
 
-/// A tab carried down the column past a pair, which stands two lines tall:
+/// A tab carried down the column past a pair, which shares one row:
 /// the row stays under the hand and passes the pair at its middle. Hosted
 /// as PinDragTests does, in a borderless window far off every screen.
 @MainActor
@@ -64,10 +64,7 @@ final class RowCarryTests: XCTestCase {
 
     // MARK: - the real gesture
 
-    /// "four" carried up past the pair and let go just over "one": it
-    /// lands between "one" and the pair. With one step for every row it
-    /// counted the pair as one line, ran a line ahead of the hand, and
-    /// landed above "one".
+    /// Moving "four" up one row moves it over both members of the pair.
     func testRowCarriedPastAPairLandsWhereItWasLetGo() async throws {
         let browser = makeBrowser()
         let t = browser.tabs
@@ -75,13 +72,13 @@ final class RowCarryTests: XCTestCase {
         browser.select(t[4])
         let window = makeWindow(browser)
         try await settle()
-        // one 0–28, the pair 30–86, four 88–116, five 118–146.
-        let grab: CGFloat = 102
+        // one 0–28, the pair 30–58, four 60–88, five 90–118.
+        let grab: CGFloat = 74
         try await send(.leftMouseDown, at: point(y: grab, in: window), in: window)
-        for y in stride(from: grab - 2, through: grab - 60, by: -2) {
+        for y in stride(from: grab - 2, through: grab - 30, by: -2) {
             try await send(.leftMouseDragged, at: point(y: y, in: window), in: window)
         }
-        try await send(.leftMouseUp, at: point(y: grab - 60, in: window), in: window)
+        try await send(.leftMouseUp, at: point(y: grab - 30, in: window), in: window)
         try await settle()
         XCTAssertEqual(browser.tabs.map(\.id), [t[0], t[3], t[1], t[2], t[4]].map(\.id))
         XCTAssertNotNil(browser.split(for: t[1]), "the pair stays a pair")
@@ -98,8 +95,8 @@ final class RowCarryTests: XCTestCase {
         browser.select(t[0])
         let window = makeWindow(browser)
         try await settle()
-        // five's middle: 132.
-        let path = Array(stride(from: CGFloat(132), through: 10, by: -2)) + Array(stride(from: CGFloat(12), through: 132, by: 2))
+        // five's middle: 104.
+        let path = Array(stride(from: CGFloat(104), through: 10, by: -2)) + Array(stride(from: CGFloat(12), through: 104, by: 2))
         try await send(.leftMouseDown, at: point(y: path[0], in: window), in: window)
         for (n, y) in path.enumerated() {
             try await send(.leftMouseDragged, at: point(y: y, in: window), in: window)
@@ -207,16 +204,16 @@ final class RowCarryTests: XCTestCase {
         let window = makeWindow(browser)
         browser.window = window
         try await settle()
-        // The pair 30–86: its second half from 58.
-        let y: CGFloat = 72
-        TabDrag.testPointer = NSPoint(x: window.frame.minX + 70, y: window.frame.minY + point(y: y, in: window).y)
+        // Start over the right half of the pair in the second row.
+        let start = NSPoint(x: window.frame.width * 0.75, y: point(y: 44, in: window).y)
+        TabDrag.testPointer = window.convertPoint(toScreen: start)
         defer { TabDrag.testPointer = nil }
-        try await send(.leftMouseDown, at: point(y: y, in: window), in: window)
-        for x in stride(from: CGFloat(73), through: browser.prefs.columnWidth + 30, by: 3) {
-            try await send(.leftMouseDragged, at: NSPoint(x: x, y: point(y: y, in: window).y), in: window)
+        try await send(.leftMouseDown, at: start, in: window)
+        for x in stride(from: start.x + 3, through: browser.prefs.columnWidth + 30, by: 3) {
+            try await send(.leftMouseDragged, at: NSPoint(x: x, y: start.y), in: window)
         }
         XCTAssertEqual(TabLift.shared.shown, t[2].id)
-        try await send(.leftMouseUp, at: NSPoint(x: browser.prefs.columnWidth + 30, y: point(y: y, in: window).y), in: window)
+        try await send(.leftMouseUp, at: NSPoint(x: browser.prefs.columnWidth + 30, y: start.y), in: window)
         try await settle()
     }
 
@@ -365,7 +362,7 @@ final class RowCarryTests: XCTestCase {
         restorePreferences = {
             (prefs.sidebar, prefs.usesTabGroups, prefs.splitView, prefs.listsPins, prefs.roomyTabs) = previous
         }
-        let browser = Browser(record: WindowRecord())
+        let browser = emptySidebarBrowser()
         browsers.append(browser)
         browser.prefs.sidebar = true
         browser.prefs.usesTabGroups = false

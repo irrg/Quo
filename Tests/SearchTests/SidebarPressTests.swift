@@ -11,8 +11,14 @@ final class SidebarPressTests: XCTestCase {
     private var activationPolicy: NSApplication.ActivationPolicy?
 
     override func tearDown() async throws {
+        TabClick.forget()
         for window in windows { window.contentView = nil; window.close() }
-        for browser in browsers { browser.cancelTabEdit(); browser.closeAll() }
+        for browser in browsers {
+            browser.cancelTabEdit()
+            // Pins persist across windows in this space, including the next test's.
+            for tab in browser.tabs where tab.pin != nil { browser.unpin(tab) }
+            browser.closeAll()
+        }
         restorePreferences?()
         if let activationPolicy { NSApp.setActivationPolicy(activationPolicy) }
         windows.removeAll()
@@ -75,9 +81,9 @@ final class SidebarPressTests: XCTestCase {
         XCTAssertEqual(browser.selectedTabIDs, [other.id])
         XCTAssertFalse(browser.isPickedAmongOthers(other))
         let point = rowPoint(index, in: window)
-        try await send(.leftMouseDown, at: point, in: window)
+        try await post(.leftMouseDown, at: point, in: window)
         XCTAssertEqual(browser.activeID, other.id, "The page must change while the button is held")
-        try await send(.leftMouseUp, at: point, in: window)
+        try await post(.leftMouseUp, at: point, in: window)
     }
 
     func testPressThenDragStillReordersWithoutEditing() async throws {
@@ -122,14 +128,15 @@ final class SidebarPressTests: XCTestCase {
         let window = makeWindow(browser)
         try await settle()
         let point = NSPoint(x: 40, y: window.frame.height - Metrics.strip - 17)
-        try await send(.leftMouseDown, at: point, in: window)
+        // TabClick gets the click count from the application's event monitor.
+        try await post(.leftMouseDown, at: point, in: window)
         XCTAssertEqual(browser.activeID, first.id)
-        try await send(.leftMouseUp, at: point, in: window)
+        try await post(.leftMouseUp, at: point, in: window)
         XCTAssertNil(browser.editingPin)
-        try await send(.leftMouseDown, at: point, in: window)
-        try await send(.leftMouseUp, at: point, in: window)
-        try await send(.leftMouseDown, at: point, in: window, clicks: 2)
-        try await send(.leftMouseUp, at: point, in: window, clicks: 2)
+        try await post(.leftMouseDown, at: point, in: window)
+        try await post(.leftMouseUp, at: point, in: window)
+        try await post(.leftMouseDown, at: point, in: window, clicks: 2)
+        try await post(.leftMouseUp, at: point, in: window, clicks: 2)
         XCTAssertEqual(browser.editingPin, first.id, "A pin already home still edits its letter on double-click")
     }
 
@@ -142,7 +149,7 @@ final class SidebarPressTests: XCTestCase {
         let window = makeWindow(browser)
         try await settle()
         for index in [0, 1] {
-            let point = NSPoint(x: 70, y: window.frame.height - Metrics.strip - 14 - CGFloat(index) * 28)
+            let point = NSPoint(x: window.frame.width * (index == 0 ? 0.25 : 0.75), y: window.frame.height - Metrics.strip - 14)
             try await send(.leftMouseDown, at: point, in: window)
             XCTAssertEqual(browser.activeID, tabs[index].id)
             try await send(.leftMouseUp, at: point, in: window)
@@ -335,7 +342,7 @@ final class SidebarPressTests: XCTestCase {
         restorePreferences = {
             (prefs.sidebar, prefs.usesTabGroups, prefs.splitView, prefs.listsPins, prefs.roomyTabs) = previous
         }
-        let browser = Browser(record: WindowRecord())
+        let browser = emptySidebarBrowser()
         browsers.append(browser)
         browser.prefs.sidebar = true
         browser.prefs.usesTabGroups = false
@@ -382,8 +389,8 @@ final class SidebarPressTests: XCTestCase {
     }
 
     /// As PinStuckTests posts: to this app alone, taken off the queue here.
-    private func post(_ type: NSEvent.EventType, at point: NSPoint, in window: NSWindow) async throws {
-        NSApp.postEvent(try event(type, at: point, in: window), atStart: false)
+    private func post(_ type: NSEvent.EventType, at point: NSPoint, in window: NSWindow, clicks: Int = 1) async throws {
+        NSApp.postEvent(try event(type, at: point, in: window, clicks: clicks), atStart: false)
         // Until this one is through, however many are queued before it:
         // what earlier tests left on the queue (their windows' AppKit events,
         // forty and more by this point of a full run) ran past a count of

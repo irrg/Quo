@@ -6,6 +6,15 @@ import XCTest
 @available(macOS 15.4, *)
 @MainActor
 final class ExtensionShimGateTests: XCTestCase {
+    func testHistoryAndSessionLimits() {
+        for fallback in [100, 25] {
+            XCTAssertEqual(ExtensionShims.resultLimit(nil, default: fallback), fallback)
+            for n in [Int.min, -1, 0, 1, 25, Int.max] {
+                XCTAssertEqual(ExtensionShims.resultLimit(["maxResults": n], default: fallback), max(0, n))
+            }
+        }
+    }
+
     func testFamilies() {
         XCTAssertEqual(ExtensionShims.family(of: "system.cpu.getInfo"), "system.cpu")
         XCTAssertEqual(ExtensionShims.family(of: "system.display.getInfo"), "system.display")

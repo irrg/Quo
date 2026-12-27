@@ -184,6 +184,7 @@ final class Browser: NSObject, ObservableObject {
                 DispatchQueue.main.async { held.forEach { $0.present() } }
             }
             guard oldValue != activeID else { return }
+            leavePrivateWords()
             let oldTab = oldValue.flatMap { tabByID[$0] }
             let newTab = activeID.flatMap { tabByID[$0] }
             let animatePill = !Store.testing && !Motion.reduced && oldTab != nil && newTab != nil
@@ -636,6 +637,12 @@ final class Browser: NSObject, ObservableObject {
     @Published private(set) var summoning = false
     /// True between the first ⌘K and letting go of ⌘.
     var cycling = false
+
+    /// Visible panes, floating video and standalone windows paint immediately.
+    func keepsBehind(_ tab: Tab) -> Bool {
+        guard tab.id != activeID, !tab.floating, activeSplit?.contains(tab.id) != true else { return false }
+        return tabByID[tab.id] === tab || parked.values.contains { space in space.tabs.contains { $0 === tab } }
+    }
 
     var active: Tab? { activeID.flatMap { tabByID[$0] } }
     var fieldShowing: Bool { editing || active?.isBlank ?? true }
@@ -5055,7 +5062,7 @@ final class Browser: NSObject, ObservableObject {
         // From ⌘K or ⌘L the words already typed come along, only where they
         // go changes; or else the words a ⌘T put away was left with, selected
         // whole when the field takes the keys, so typing over them costs nothing.
-        let words = wordsToCarry ?? launchDraft
+        let words = wordsToCarry ?? (launchDraftIsPrivate && !tab.shy ? "" : launchDraft)
         launchDraft = ""
         reviewing = false
         cancelTabEdit()
@@ -5071,6 +5078,14 @@ final class Browser: NSObject, ObservableObject {
     /// What was typed into ⌘T's field when it was put away without opening
     /// anything: Escape, a click outside, ⌘W or ⌘T again.
     private var launchDraft = ""
+    private var launchDraftIsPrivate = false
+    private var wordsArePrivate = false
+    private func leavePrivateWords() {
+        guard let front = active else { return }
+        let crossed = wordsArePrivate && !front.shy
+        wordsArePrivate = front.shy
+        if crossed, !typed.isEmpty { typed = "" }
+    }
 
     /// The words in the field now up, for another of its keys to carry on
     /// with: ⌘T, ⌘L and ⌘K change where Return goes, not what was typed.
@@ -8664,6 +8679,7 @@ final class Browser: NSObject, ObservableObject {
         // what was typed, for the next ⌘T to carry on with.
         if launching {
             launchDraft = typed
+            launchDraftIsPrivate = active?.shy == true
             launching = false
             siteChip = nil
             editing = false
@@ -9440,11 +9456,10 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         // tab in the browser's window, which came forward over it (#1041).
         // A window the page sizes still opens as Settings says below.
         if !behind, !beside, !(prefs.popupWindows && (windowFeatures.width != nil || windowFeatures.height != nil)),
-           LittleWindow.holding(opener.id) != nil {
+           let little = LittleWindow.holding(opener.id) {
             prepare(tab)
             if let url = action.request.url { tab.setAddressOptimistically(url) }
-            LittleWindow.show(tab, for: self)
-            return tab.web
+            return little.openChild(tab, for: self, clicked: clicked)
         }
         if prefs.popupWindows, windowFeatures.width != nil || windowFeatures.height != nil {
             let sourceSpace = parked.first { $0.value.tabs.contains { $0 === opener } }?.key ?? spaceID
@@ -10077,6 +10092,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
     /// reload to fetch, because there is no longer an address to fetch.
     func webViewDidClose(_ webView: WKWebView) {
         guard let tab = tab(for: webView) else {
+            if let pending = LittleWindow.takePending(webView) { return pending.close() }
             // A small window's page, in no row: its window goes, as a pop-up
             // window's does, and closing it closes the page, so its opener
             // sees it closed (#1145). Left alone, the window stayed on the
@@ -10121,6 +10137,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             // same. Left without its address, its first download later took
             // it for a tab opened just for the file, and closed it.
             parkedTabs.first { $0.built === webView }?.didCommit()
+            LittleWindow.presentIfReady(webView, for: self)
             // A small window's page came: what failed before it is over.
             littleTab(for: webView)?.failure = nil
             // A peek or a small window opens at the size the site has, or
@@ -10290,7 +10307,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
     /// A small window's tab (see Little.swift). This browser looks after its
     /// pages without it being one of its tabs, so tab(for:) never finds it,
     /// and a link that failed to load there left the window blank.
-    private func littleTab(for webView: WKWebView) -> Tab? {
+    func littleTab(for webView: WKWebView) -> Tab? {
         LittleWindow.all.first { $0.tab.built === webView }?.tab
     }
 

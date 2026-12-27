@@ -373,19 +373,19 @@ final class Tab: ObservableObject, Identifiable {
     /// The stylesheet a page not yet built is to be armed with.
     private var veils = ""
 
-    @Published private(set) var title = "" {
+    @Paced private(set) var title = "" {
         didSet { if title != oldValue { TabTitles.changed(self) } }
     }
     /// A shorter name for the row, from Apple's model, while Settings ›
     /// Tabs › Shorter tab names is on (Intelligence.swift).
     @Published var short: String?
-    @Published private(set) var address: URL?
+    @Paced private(set) var address: URL? = nil
     /// The address of the page that is actually on screen. `address` moves
     /// to where the tab is going as soon as a load starts, while the page
     /// and its certificate are still the old one's: what is said about the
     /// connection, and which passwords a sign-in box is offered, go by this
     /// one, set when the new page has arrived.
-    @Published private(set) var committed: URL?
+    @Paced private(set) var committed: URL? = nil
     /// The view has drawn its first frame; until then the peek shows its
     /// skeleton (see PeekSkeleton). True from the start on a WebKit that
     /// doesn't say when.
@@ -570,7 +570,7 @@ final class Tab: ObservableObject, Identifiable {
 
     /// The site's icon, for tabs set to wear one. From the cache the moment
     /// the tab has an address, and from the page a moment after it loads.
-    @Published var icon: NSImage?
+    @Paced var icon: NSImage? = nil
 
     /// The letter a pinned tab is reduced to, and what a tab shows in place of
     /// an icon it doesn't have yet.
