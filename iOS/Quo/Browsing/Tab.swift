@@ -92,6 +92,7 @@ final class Tab: ObservableObject, Identifiable {
         // navigation itself for window.open, including blank and POST windows.
         let config = popup ?? WKWebViewConfiguration()
         if popup == nil { config.websiteDataStore = store }
+        config.applicationNameForUserAgent = Tab.userAgentName
         config.allowsInlineMediaPlayback = true
         config.allowsPictureInPictureMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = .all
@@ -245,6 +246,15 @@ final class Tab: ObservableObject, Identifiable {
         web?.customUserAgent = on ? Tab.desktopAgent : nil
         web?.reload()
     }
+
+    /// What a page is told after "AppleWebKit … (KHTML, like Gecko)", as Safari
+    /// on this iPhone says it. Left alone, WKWebView says only "Mobile/15E148",
+    /// and a site that looks for Safari there sends its desktop page.
+    /// The version is this iOS's, since Safari's follows it.
+    static let userAgentName: String = {
+        let os = ProcessInfo.processInfo.operatingSystemVersion
+        return "Version/\(os.majorVersion).\(os.minorVersion) Mobile/15E148 Safari/604.1"
+    }()
 
     static let desktopAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
 

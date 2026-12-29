@@ -100,6 +100,8 @@ final class LinkPreview: UIViewController {
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = .all
         config.defaultWebpagePreferences.preferredContentMode = desktop ? .desktop : .mobile
+        // Not on a desktop preview: the name says "Mobile".
+        if !desktop { config.applicationNameForUserAgent = Tab.userAgentName }
         web = WKWebView(frame: .zero, configuration: config)
         super.init(nibName: nil, bundle: nil)
         Blocker.shared.tune(config.userContentController, for: url.host())

@@ -4,6 +4,7 @@ Everything Quo has added to or fixed in [Search](https://github.com/driceroland/
 
 ## Quo for iPhone
 
+- **Sites that look for Safari send the iPhone their mobile page**: Quo for iPhone now names itself to pages as Safari does. Before, it left Safari's name out, and some sites sent their desktop page. *Dec 2026*
 - **A field you tap on a page comes up over the keyboard on the iPhone**, as in Safari: a sign-in page no taller than the screen used to leave its email field behind the keyboard, so you couldn't see what you typed. *Dec 2026*
 - **The iPhone's bar and its sheets are frosted glass**, as Arc Search's: the page's colours show through the bar, the search and the ^ toolbar, the buttons and tiles on them a light veil rather than solid grey, a touch milkier in light so grey words stay readable. *Nov 2026*
 - **The iPhone's address field finishes a site's name for you**: type the start of one you go to ("ra") and the rest follows selected, as in Safari ("zegrowth.com"), the one you visit most of those you've been to, pinned or have open; Go or a tap on it opens it, typing on replaces it, and one Backspace puts it away without taking a letter. And + in the tab switcher puts the cards back into the tab button as the search comes up, rather than cutting to it. *Nov 2026*
